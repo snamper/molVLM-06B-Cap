@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>图片分析</title>
+    <meta name="description" content="上传图片并查看 OCR、描述、分类与安全风险分析。" />
+    <link rel="stylesheet" href="./static/styles.css" />
+  </head>
+  <body>
+    <header class="appbar">
+      <div class="container appbar-inner">
+        <div class="brand">图片分析</div>
+        <div class="appbar-actions">
+          <a class="link" href="./">分析</a>
+          <a class="link" href="./docs" target="_blank" rel="noreferrer">API 文档</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main">
+      <section class="card left">
+        <h2 class="h2">上传与操作</h2>
+        <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="上传图片">
+          <div class="dropzone-title">拖拽图片到此处</div>
+          <div class="dropzone-sub">或点击选择一张图片（png/jpg/webp）</div>
+          <input id="fileInput" class="file-input" type="file" accept="image/*" />
+        </div>
+
+        <div id="previewWrap" class="preview hidden">
+          <img id="previewImg" class="preview-img" alt="预览" />
+          <div class="meta">
+            <div class="meta-row"><span class="meta-key">文件</span><span id="fileName" class="meta-val"></span></div>
+            <div class="meta-row"><span class="meta-key">大小</span><span id="fileSize" class="meta-val"></span></div>
+            <div class="meta-row"><span class="meta-key">类型</span><span id="fileType" class="meta-val"></span></div>
+          </div>
+        </div>
+
+        <div class="form">
+          <label class="label" for="prompt">提示词（可选）</label>
+          <textarea id="prompt" class="textarea" rows="6" placeholder="默认会输出 JSON：ocr_text / image_description / category_titles / safety_risks"></textarea>
+
+          <div class="row">
+            <div class="col">
+              <label class="label" for="lang">语言</label>
+              <select id="lang" class="select">
+                <option value="zh" selected>中文</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <div class="col">
+              <label class="label" for="maxTokens">max_new_tokens</label>
+              <input id="maxTokens" class="input" type="number" min="16" max="512" step="1" value="192" />
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="col">
+              <label class="label" for="mode">模式</label>
+              <select id="mode" class="select">
+                <option value="auto" selected>auto（更完整但更慢）</option>
+                <option value="fast">fast（更快，安全风险/分类基于规则）</option>
+              </select>
+            </div>
+            <div class="col"></div>
+          </div>
+
+          <div class="row">
+            <div class="col">
+              <label class="label" for="maxImageSide">最大图片边长（越小越快）</label>
+              <input id="maxImageSide" class="input" type="number" min="128" max="2048" step="32" value="768" />
+            </div>
+            <div class="col">
+              <label class="label">显存回收</label>
+              <label class="check">
+                <input id="autoRelease" type="checkbox" />
+                <span>分析后自动回收</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button id="analyzeBtn" class="btn primary" disabled>开始分析</button>
+            <button id="resetBtn" class="btn" type="button">更换图片</button>
+          </div>
+        </div>
+
+        <div id="status" class="status hidden" role="status" aria-live="polite"></div>
+
+        <div class="card-sub">
+          <div class="card-head">
+            <h3 class="h3">系统信息</h3>
+            <div class="actions-inline">
+              <button id="refreshSysBtn" class="btn small" type="button">刷新</button>
+              <button id="releaseBtn" class="btn small" type="button">回收显存</button>
+            </div>
+          </div>
+
+          <div class="meta">
+            <div class="meta-row"><span class="meta-key">设备</span><span id="sysDevice" class="meta-val">-</span></div>
+            <div class="meta-row"><span class="meta-key">Torch</span><span id="sysTorch" class="meta-val">-</span></div>
+            <div class="meta-row"><span class="meta-key">GPU</span><span id="sysGpu" class="meta-val">-</span></div>
+            <div class="meta-row"><span class="meta-key">显存</span><span id="sysVram" class="meta-val">-</span></div>
+          </div>
+
+          <details class="details">
+            <summary>查看详细 system</summary>
+            <pre id="sysJson" class="pre">{}</pre>
+          </details>
+        </div>
+      </section>
+
+      <section class="right">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="h2">结果</h2>
+            <button id="copyJsonBtn" class="btn small" type="button" disabled>复制原始 JSON</button>
+          </div>
+
+          <div class="tabs">
+            <button class="tab active" data-tab="ocr">OCR 文本</button>
+            <button class="tab" data-tab="desc">图片描述</button>
+            <button class="tab" data-tab="cats">分类</button>
+            <button class="tab" data-tab="safety">安全风险</button>
+          </div>
+
+          <div id="panel-ocr" class="panel">
+            <div class="panel-head">
+              <div class="panel-title">ocr_text</div>
+              <button id="copyOcrBtn" class="btn small" type="button" disabled>复制</button>
+            </div>
+            <pre id="ocrText" class="pre muted">等待分析结果…</pre>
+          </div>
+
+          <div id="panel-desc" class="panel hidden">
+            <div class="panel-head">
+              <div class="panel-title">image_description</div>
+              <button id="copyDescBtn" class="btn small" type="button" disabled>复制</button>
+            </div>
+            <pre id="imageDesc" class="pre muted">等待分析结果…</pre>
+          </div>
+
+          <div id="panel-cats" class="panel hidden">
+            <div class="panel-title">category_titles</div>
+            <div id="categoryTags" class="tags"></div>
+            <div id="catsEmpty" class="muted small">等待分析结果…</div>
+          </div>
+
+          <div id="panel-safety" class="panel hidden">
+            <div class="panel-title">安全风险分析</div>
+            <div id="safetyList" class="risk-list"></div>
+            <div id="safetyEmpty" class="muted small">等待分析结果…</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="h2">统计</h2>
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="kpi-label">耗时（ms）</div>
+              <div id="kpiLatency" class="kpi-val">-</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">tokens（总）</div>
+              <div id="kpiTokens" class="kpi-val">-</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">吞吐（tok/s）</div>
+              <div id="kpiTps" class="kpi-val">-</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">去重字符</div>
+              <div id="kpiDedup" class="kpi-val">-</div>
+            </div>
+          </div>
+
+          <details class="details">
+            <summary>查看详细 stats</summary>
+            <pre id="statsJson" class="pre">{}</pre>
+          </details>
+        </section>
+      </section>
+    </main>
+
+    <script src="./static/app.js" defer></script>
+  </body>
+</html>
